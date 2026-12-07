@@ -30,11 +30,13 @@
 | R8Annotations | `io.github.vova7878:R8Annotations` | ✓ ³ | | ✓ ³ |
 | libxposed API | `io.github.libxposed:api:102.0.0`（`compileOnly`） | | ✓ | ✓ |
 | KavaRef | `com.highcapable.kavaref:kavaref-core` | 可选 ⁴ | 可选 ⁴ | 可选 ⁴ |
+| hookbridge-activity | `io.github.night-stars-1:hookbridge-activity` | 可选 ⁵ | 可选 ⁵ | 可选 ⁵ |
 
 1. hookbridge 的传递依赖，不需要自己声明。LSPosed 模式运行时不会加载它。
 2. 插件会自动给 app 加上同版本的 runtime，不需要自己声明。
 3. 用于给 Zygisk 入口类加 `@DoNotShrink` / `@DoNotObfuscate`，也可以改写 ProGuard keep 规则代替。
 4. 只有使用 `MemberResolver.hook` / `hookAll` 便捷扩展时才需要。
+5. 需要在宿主中打开模块自己的 Activity（如设置界面）时才需要，见下文“在宿主中启动模块 Activity”。它不依赖 hookbridge 核心，也不依赖任何 Hook 框架。
 
 ## 1. settings.gradle.kts
 
@@ -84,7 +86,8 @@ android {
 }
 
 dependencies {
-    implementation("io.github.night-stars-1:hookbridge:1.0.0")
+    implementation("io.github.night-stars-1:hookbridge:1.1.0")
+    implementation("io.github.night-stars-1:hookbridge-activity:1.1.0")  // 可选：在宿主中打开模块 Activity
     implementation("io.github.vova7878:R8Annotations:v1.0.1")      // 仅 Zygisk：保留入口类
     compileOnly("io.github.libxposed:api:102.0.0")                  // 仅 LSPosed：LSPosed 运行时提供，不打进 APK
 }
@@ -202,6 +205,55 @@ Foo::class.resolve().method { name = "baz" }.hookAll { ... }
 - **拦截器自身抛异常：** 按 libxposed 的 `PROTECTIVE` 模式处理。如果还没调用 `proceed`，记一条 `HookBridge` 日志后照常执行原方法；如果已经调用过，返回原方法的结果，或原样抛出原方法的异常。所以宿主不会因此崩溃，调试时要看 logcat。
 - **原方法抛异常：** before/after 写法不会执行 `after`。需要 finally 语义时用 `intercept`。
 - **`proceed(args)` 之后读参数：** Zygisk 下 `chain.arg(i)` 读到的是新参数，LSPosed 下仍是原参数，不要依赖这个差异。Zygisk 下会先检查引用参数的类型再写回调用帧。
+
+## 在宿主中启动模块 Activity（hookbridge-activity）
+
+宿主清单里没有声明模块的 Activity，直接 `startActivity` 会被系统拒绝。这个可选模块借用宿主一个已注册的 Activity 作为占位，完成启动流程：
+
+1. **`startActivity` 时替换目标：** 代理 `IActivityManager` / `IActivityTaskManager`，目标是模块 Activity 时改为启动占位 Activity，原 Intent 放进 extra。
+2. **系统校验通过后还原：** `ActivityThread.mH` 的回调在 `LAUNCH_ACTIVITY`（API ≤ 27）或 `EXECUTE_TRANSACTION`（API 28+）里把 Intent 换回原 Intent。
+3. **创建模块 Activity：** 包装后的 `Instrumentation` 在宿主 ClassLoader 找不到模块类时用模块 ClassLoader 创建，并在 `onCreate` 前把模块资源注入 `Resources`。
+
+```kotlin
+implementation("io.github.night-stars-1:hookbridge-activity:1.1.0")
+```
+
+**1. 进入宿主时配置一次**（Hook 入口里、安装其他 Hook 之前）：
+
+```kotlin
+ModuleActivities.init(
+    ModuleActivities.Config(
+        // 宿主进程能读取的模块 APK 路径。LSPosed 下用 moduleApplicationInfo.sourceDir；
+        // Zygisk 下宿主无权读取 /data/app 中的模块 APK，需由安装脚本复制到宿主私有目录
+        moduleApkPath = { apkPath },
+        // 用一个模块独有的资源判断是否已注入
+        isResourcesReady = { res -> runCatching { res.getResourceName(R.style.AppTheme) }.isSuccess },
+        // 可选：任意 Activity（含宿主自己的）onCreate 前同步回调
+        beforeActivityCreate = { activity -> },
+    )
+)
+```
+
+**2. 宿主 Application 创建后注册**，指定宿主清单中已有的占位 Activity（不指定则用宿主启动 Activity）：
+
+```kotlin
+context.registerModuleAppActivities(Class.forName("com.host.SomeActivity", false, context.classLoader))
+```
+
+**3. 模块 Activity 实现 `ModuleActivity` 并转发 `delegate`**，示例见 `ModuleActivity` 的 KDoc。继承 `AppCompatActivity` 时必须覆写 `moduleTheme` 设置 AppCompat 主题。之后正常调用 `startActivity(Intent(context, SettingActivity::class.java))` 即可。
+
+其他 API：
+
+| API | 说明 |
+|---|---|
+| `Context/Resources.injectModuleAppResources()` | 在宿主 Context 上使用模块资源（弹窗、View）前调用；失败只记日志 |
+| `ModuleActivities.ensureResources(res)` | 同上，失败时抛异常 |
+| `ModuleActivities.installInstrumentation()` | 宿主自己替换了 `Instrumentation`（插件化框架）后再次调用，重新包装 |
+| `ModuleClassLoader.excludeHostClasses(...)` | 指定始终从宿主加载的类 |
+
+注意：
+- 每个进程只需要注册成功一次，失败会记日志并返回 `false`，下次调用会重试。
+- 改写的都是系统私有字段，依赖 Android 9 到 16 的实现；新系统版本需要重新核对。
 
 ## 从源码引入（修改 hookbridge 或 AndroidVMTools 时）
 
