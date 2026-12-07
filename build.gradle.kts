@@ -1,6 +1,10 @@
+import com.vanniktech.maven.publish.AndroidSingleVariantLibrary
+import com.vanniktech.maven.publish.JavadocJar
+import com.vanniktech.maven.publish.SourcesJar
+
 plugins {
     alias(libs.plugins.android.library)
-    `maven-publish`
+    alias(libs.plugins.maven.publish)
 }
 
 android {
@@ -16,12 +20,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-
-    publishing {
-        singleVariant("release") {
-            withSourcesJar()
-        }
-    }
 }
 
 dependencies {
@@ -32,15 +30,48 @@ dependencies {
     compileOnly(libs.kavaref.core)
 }
 
-publishing {
-    publications {
-        register<MavenPublication>("release") {
-            groupId = "io.github.nightstars1"
-            artifactId = "hookbridge"
-            version = "1.0.0"
-            afterEvaluate {
-                from(components["release"])
+mavenPublishing {
+    publishToMavenCentral(automaticRelease = true)
+    signAllPublications()
+    configure(
+        AndroidSingleVariantLibrary(
+            javadocJar = JavadocJar.Empty(),
+            sourcesJar = SourcesJar.Sources(),
+            variant = "release",
+        )
+    )
+
+    coordinates(
+        groupId = "io.github.night-stars-1",
+        artifactId = "hookbridge",
+        version = project.version.toString(),
+    )
+
+    pom {
+        name.set("hookbridge")
+        description.set("Shared hook API for Zygisk (AndroidVMTools) and LSPosed (libxposed API 101/102)")
+        inceptionYear.set("2026")
+        url.set("https://github.com/Night-stars-1/hookbridge")
+
+        licenses {
+            license {
+                name.set("MIT")
+                url.set("https://opensource.org/license/mit")
+                distribution.set("repository")
             }
+        }
+
+        developers {
+            developer {
+                id.set("Night-stars-1")
+                url.set("https://github.com/Night-stars-1")
+            }
+        }
+
+        scm {
+            url.set("https://github.com/Night-stars-1/hookbridge")
+            connection.set("scm:git:git://github.com/Night-stars-1/hookbridge.git")
+            developerConnection.set("scm:git:ssh://git@github.com/Night-stars-1/hookbridge.git")
         }
     }
 }
