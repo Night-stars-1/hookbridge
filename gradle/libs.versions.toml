@@ -1,0 +1,15 @@
+# 仅独立构建使用。作为子项目引入时，宿主项目的版本目录需提供同名条目：
+# plugins.android-library、libraries.androidvmtools / libxposed-api / kavaref-core
+[versions]
+agp = "9.2.1"
+androidvmtools = "b59db54b9d-SNAPSHOT"
+libxposedApi = "102.0.0"
+kavarefCore = "1.0.1"
+
+[libraries]
+androidvmtools = { module = "io.github.vova7878:AndroidVMTools", version.ref = "androidvmtools" }
+libxposed-api = { module = "io.github.libxposed:api", version.ref = "libxposedApi" }
+kavaref-core = { module = "com.highcapable.kavaref:kavaref-core", version.ref = "kavarefCore" }
+
+[plugins]
+android-library = { id = "com.android.library", version.ref = "agp" }
