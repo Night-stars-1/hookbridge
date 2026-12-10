@@ -36,6 +36,9 @@ object ModuleActivities {
     internal const val TAG = "HookBridge"
 
     /**
+     * 模块 APK 必须用非 `0x7f` 的资源 package ID 构建（`androidResources.additionalParameters +=
+     * listOf("--allow-reserved-package-id", "--package-id", "0x15")`），否则注入宿主后与宿主资源 ID 冲突。
+     *
      * @param moduleApkPath 模块 APK 路径，用于 `AssetManager.addAssetPath` 注入模块资源
      * @param isResourcesReady 判断 [Resources] 是否已能读取模块资源，通常读取一个模块独有的资源 ID
      * @param beforeActivityCreate 任意 Activity（含宿主自己的）进入 `onCreate` 之前的回调，在宿主原始 `callActivityOnCreate` 之前同步执行

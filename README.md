@@ -218,6 +218,22 @@ Foo::class.resolve().method { name = "baz" }.hookAll { ... }
 implementation("io.github.night-stars-1:hookbridge-activity:1.1.0")
 ```
 
+**0. 修改模块资源的 package ID（必须）**
+
+模块 APK 和宿主 APK 默认都用 `0x7f` 作为资源 package ID。`addAssetPath` 把模块 APK 加到宿主的 `AssetManager` 之后，两边的资源 ID 会落在同一区间：模块里的 `R.drawable.xxx`、`R.string.xxx` 可能解析成宿主的同号资源，或者直接找不到。具体表现是图标、颜色、字符串、主题显示错乱，或者抛 `Resources.NotFoundException`。
+
+在模块的 `app/build.gradle.kts` 里给资源换一个不冲突的 package ID：
+
+```kotlin
+android {
+    androidResources.additionalParameters += listOf("--allow-reserved-package-id", "--package-id", "0x15")
+}
+```
+
+- **取值范围：** `0x02`–`0x7e` 之间任选，不要和宿主、其他同时注入宿主的模块撞号。`0x01` 是系统框架，`0x7f` 是应用默认值。小于 `0x7f` 的值属于 aapt2 的保留区间，所以要同时加 `--allow-reserved-package-id`。
+- **作用范围：** 只影响本模块 APK 自己的资源。依赖库（AndroidX、Material 等）的资源会合并进模块，一起使用这个 ID。
+- **单独运行模块 App 不受影响：** 模块作为普通 App 运行时（如 LSPosed 管理器里打开设置界面），只有自己一个包，换 ID 不影响使用。
+
 **1. 进入宿主时配置一次**（Hook 入口里、安装其他 Hook 之前）：
 
 ```kotlin
