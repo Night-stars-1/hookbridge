@@ -65,7 +65,7 @@ include(":app")
 ```kotlin
 plugins {
     id("com.android.application")
-    id("io.github.night-stars-1.zygoteloader") version "1.2.0"   // 仅 Zygisk
+    id("io.github.night-stars-1.zygoteloader") version "1.3.0"   // 仅 Zygisk
 }
 
 // 仅 Zygisk：Magisk 模块信息，assemble 时生成 build/outputs/magisk/<buildType>/<archiveName>.zip
@@ -77,6 +77,7 @@ zygisk {
     description = "..."
     entrypoint = "com.example.mymodule.Main"          // 见第 3 步
     archiveName = "my-module"
+    hotInstall = true                                 // 可选，见下方「KernelSU 热安装」
 }
 
 android {
@@ -92,6 +93,16 @@ dependencies {
     compileOnly("io.github.libxposed:api:102.0.0")                  // 仅 LSPosed：LSPosed 运行时提供，不打进 APK
 }
 ```
+
+### KernelSU 热安装
+
+`hotInstall = true` 时 ZygoteLoader 往模块 ZIP 里加入 `customize.d/80-hot-install.sh`，在 KernelSU v3.3.2+（安装器导出 `KSU_HAS_HOT_INSTALL=true`）上按条件设置 `MODULE_HOT_INSTALL_REQUEST=true`：
+
+- 模块已生效、未禁用，且新包的每个 `zygisk/*.so` 与已加载的逐字节相同：KernelSU 安装后立即替换模块目录，WebUI 和 `module.prop` 马上更新、不提示重启；重启目标应用即加载新 dex。
+- 首次安装、模块已禁用或待删除、Zygisk 库有变化：照常重启后生效。Zygisk 只在开机时加载模块库，热安装换不掉已加载的那份。
+- Magisk、APatch 及更早的 KernelSU 忽略该请求，行为不变。
+
+模块自己的 `customize.d` 脚本排在其后执行（如 `95-*.sh`），需要强制重启时可再设置 `MODULE_HOT_INSTALL_REQUEST=false`。
 
 hookbridge 自带的 `consumer-rules.pro` 会自动生效，开启混淆也不用另外写规则。
 
